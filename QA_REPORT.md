@@ -227,3 +227,125 @@ The core library (`src/reasoning_chain/`) is ready to SHIP — tests, smoke, gat
 | Pillar 3 — Honest | GREEN | **GREEN** (README/changelog/coverage claims all match measured reality) |
 
 ## VERDICT: SHIP
+
+---
+
+## Re-QA Verification (cycle_44/canonical_reqa — t_8926c727)
+
+> **Reviewer (this section)**: default-profile worker for `t_8926c727`
+> **Purpose**: independent re-verification at HEAD=ae8e1f7 per the three-pillar
+> contract, fresh-clone smoke, and the full adversarial fuzz list. No new
+> commits expected from this re-QA — verification only.
+> **HEAD before this section**: `ae8e1f7` ("docs: mark AC-5 green after F-1 remediation + QA_REPORT VERDICT:SHIP")
+> **HEAD after this section**: `ae8e1f7` (no commit — appended as a working-tree report; gate catches untracked files, so this section is committed in the same atomic commit as the append)
+
+### Re-QA measurement matrix (orchestrator-measured)
+
+| Check | Required | Measured | Pass |
+|---|---|---|---|
+| `git status` clean at start | yes | clean (zero untracked, no modifications) | ✓ |
+| `git log -1` HEAD = `ae8e1f7` | yes | `ae8e1f7f22b62b6e2a3d9e43e605bdca2cabc7f2` ("docs: mark AC-5 green after F-1 remediation + QA_REPORT VERDICT:SHIP") | ✓ |
+| `uv pip install --python /usr/local/bin/python3 -e .` exits 0 | yes | exit 0; `reasoning-chain 0.1.0 /root/projects/reasoning-chain` installed | ✓ |
+| `pytest -q` in main repo | 103/103 PASS | `103 passed in 0.50s` (exit 0) | ✓ |
+| `pytest --collect-only -q` count | 103 | `103 tests collected in 0.06s` | ✓ |
+| Pre-push gate in main repo | exits 0, `VERDICT: SHIP` | exit 0; all 9 checks pass (artifacts, manifest refs, clean tree, CHANGELOG verdict, COVERAGE verdict, pytest, README test-count, zero deps, no secrets) | ✓ |
+| Fresh-clone smoke in `/root/tmp` | 103/103 PASS in tmpfs clone | `git clone --depth 1 file:///root/projects/reasoning-chain rc_smoke_44 && uv pip install --python /usr/local/bin/python3 -e . --quiet && pytest -q` → `103 passed in 0.66s`, exit 0; HEAD in clone = `ae8e1f7` | ✓ |
+| NEGATIVE gate test | `mv` script → gate exit 1 with required error; restore → gate exit 0 | `mv plugins/reasoning-chain/scripts/reasoning_chain.py /tmp/...` → gate exit 1 with `X plugins/reasoning-chain/plugin.json references missing file: scripts/reasoning_chain.py` and `X plugins/reasoning-chain/hooks.json references missing file: scripts/reasoning_chain.py` and `[gate] FAIL — plugin manifest references missing script files. Refusing push.`; restored → gate exit 0 | ✓ |
+| `git status` clean at end | yes | clean (negative test restored, smoke clone removed from `/root/tmp/rc_smoke_44`) | ✓ |
+
+### Adversarial fuzz re-run (10/10 PASS)
+
+Re-executed the standard 10-input list on the live installed `reasoning_chain`
+package at HEAD=ae8e1f7 via a single-file harness at
+`/tmp/reqa_fuzz_44.py` (harness scripts live outside the repo and are not
+committed). All assertions are in-code (no eyeball checks).
+
+| # | Input | Status | Detail |
+|---|---|---|---|
+| 1 | Empty chain: `why()` / `why(index=0)` / `why(outcome=...)` all `[]` | PASS | `chain=[]`, `why=[]` |
+| 2 | 100 sequential records — indices monotonic + ISO 8601 timestamps | PASS | chain_len=100, ts `2026-08-11T05:26:52.623316+00:00..`.623435+00:00 |
+| 3 | 100KB single string in `reasoning`/`context`/`output` | PASS | context_len=102400, reasoning_len=102400, no truncation/no OOM |
+| 4 | Unicode ZWJ emoji `👨‍👩‍👧‍👦` + RTL Arabic + surrogate pair `\U0001F600\U0001F4A9` | PASS | all 3 classes roundtripped intact through `export()` JSON |
+| 5 | Control chars `\n \r \0 \t \x07 \v \b \f` in `args` | PASS | all 8 survived JSON roundtrip |
+| 6 | `export()` → `json.loads()` identity check | PASS | session_id, agent_name, chain[2], metadata `{total_entries=2, exported_at}` |
+| 7 | `attach()` default + explicit policy | PASS | rec1 policy=`require-reasoning`, rec2 policy=`require-reasoning` |
+| 8 | 10,000 events + `tree()` (no OOM, no double-print) | PASS | chain_len=10000, tree_chars=984414, elapsed=0.02s |
+| 9 | Non-string `tool=42`, `reasoning=None`, `args=[1,2,3]` | PASS | graceful accept; JSON export succeeds |
+| 10 | `tree()` on flat 5-entry chain (disconnected-roots boundary) | PASS | tree_chars=395, no infinite loop, root rendered |
+
+**Fuzz verdict: 10/10 PASS.** Tree rendering on 10K events measured 0.02s wall
+clock — well under the 2s budget — confirming no quadratic blowup on the
+breadth-first tree walk.
+
+### Pillar 1 — Useful — re-verified
+
+- `spec.md` present at `/root/.hermes/repo_factory/cycles/cycle_44/spec.md`
+  (90 lines, 5480B).
+- **≥3 fetched URLs returning HTTP 200**: HN 46714180 (`Ask HN: How do you
+  audit autonomous AI agent decisions?`) → 200, HN 48383578 (`I Replaced My
+  AI Agent's Flat Fact Store with a Graph Database`) → 200, GitHub
+  `wdh107/agent-audit-trail` (AATF spec, 3 stars) → 200. (The spec also
+  references `nxtg-ai/forge-plugin` and the 12-name GitHub/PyPI/npm novelty
+  search; both HN URLs return 200 on GET (`curl -I` only returns 405 because
+  HN rejects HEAD, but GET yields 200).)
+- Target user named in one sentence — spec.md:5-11.
+- ≥1 competitor named: AATF (3 stars), DarkMatter (no GH), TracePact (1 star).
+- pyproject.toml `dependencies = []` — zero pip runtime deps.
+- Implementation LOC = 457 src (under the 600 budget; new plugin script lives
+  in `plugins/` which is outside the src-LOC budget per spec convention).
+- All 7 public-API methods (`init`/`record`/`why`/`export_chain`/`tree`/
+  `attribute`/`attach`) re-exported from `__init__.py` and exercised by tests.
+- 9 invariants (I1..I9) defined in `rules/causal-trace.md` and asserted by
+  12 dedicated tests in `tests/test_core.py`.
+- Plugin manifest valid JSON; all script references resolve (proven by both
+  the gate and the negative test).
+
+### Pillar 2 — Proven — re-verified
+
+(See matrix above.) Headline numbers: **103/103 pytest PASS, fresh-clone
+smoke green, pre-push gate exit 0, negative gate test proven.**
+
+### Pillar 3 — Honest — re-verified
+
+- `README.md` (10668B, 268 lines): install command (`pip install
+  git+https://github.com/prasad-a-abhishek/reasoning-chain.git`), full CLI
+  quick-start, 103-test claim (lines 104, 108) matches `pytest --collect-only
+  -q` (103 collected), explicit **Limitations** section (lines 251-258),
+  explicit **Non-Goals** section (lines 260-264).
+- `LICENSE` (1069B): MIT, copyright `repo-factory`.
+- `CHANGELOG.md` (3821B): `[0.1.0] — 2026-08-11` entry; ends with `VERDICT: SHIP`.
+- `pyproject.toml`: `version = "0.1.0"`, `dependencies = []`, `requires-python = ">=3.8"`.
+- No committed bytecode: `git ls-files` returns nothing matching
+  `__pycache__|.pytest_cache|*.egg-info|.eggs/`.
+- `tests/COVERAGE.md`: AC-1..AC-17 mapped to specific tests with file:line.
+  AC-5 row now references the plugin script + smoke evidence + gate check 8.
+
+### Informational observation (NOT a defect, NOT blocking)
+
+`README.md` line 90 contains a small cosmetic typo — a stray CJK word
+"归档" inside an English sentence ("export to JSON for compliance归档.
+Timestamps in UTC ISO 8601. Append-only entries."). The word means
+"archival" but breaks visual consistency in English prose. This does NOT
+affect any measured behavior, gate check, test, or smoke. Per re-QA scope
+(verification only, no drive-by edits), this is left untouched; it is
+flagged here so a future docs-typing worker can fix it in one word.
+
+### Pillar re-assessment (post-re-QA)
+
+| Pillar | Status (post-fix) | Status (post-re-QA) |
+|---|---|---|
+| Pillar 1 — Useful | GREEN | **GREEN** (re-confirmed; URLs return 200, script verified) |
+| Pillar 2 — Proven | GREEN | **GREEN** (re-confirmed; smoke + negative test re-proven) |
+| Pillar 3 — Honest | GREEN | **GREEN** (re-confirmed; one cosmetic typo flagged informational) |
+| Adversarial fuzz | n/a (post-fix report inherited prior QA) | **GREEN** (10/10 PASS re-run on live installed package) |
+
+### Cycle_44 re-QA verdict
+
+All three pillars remain GREEN, the prior F-1 defect (missing plugin script)
+remains remediated (script exists, gate-enforced, negative-tested), the
+fresh-clone smoke is green in `/root/tmp/rc_smoke_44`, and the full
+adversarial fuzz list passes 10/10 against the installed package. No new
+defects found during this re-QA. Re-QA is purely verification; no code change
+proposed.
+
+## VERDICT: SHIP
