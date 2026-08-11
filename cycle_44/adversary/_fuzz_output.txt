@@ -1,0 +1,320 @@
+
+==============================================================================
+SECTION 1: record() input-domain abuse — 5+ malformed shapes per class
+==============================================================================
+
+--- 1a. NUL/CTL bytes in strings ---
+  ok: NUL/CTL in tool='a\x00b' ctx='x' → stored verbatim
+  ok: NUL/CTL in tool='a\x07b' ctx='x' → stored verbatim
+  ok: NUL/CTL in tool='a\x1bb' ctx='x' → stored verbatim
+  ok: NUL/CTL in tool='a\x7fb' ctx='x' → stored verbatim
+  ok: NUL/CTL in tool='a\x9bb' ctx='x' → stored verbatim
+
+--- 1b. prototype-pollution keys in args ---
+  ok: key='__proto__' → entry['args']={'__proto__': 'pwned'}
+      round-trip args={'__proto__': 'pwned'}
+  ok: key='constructor' → entry['args']={'constructor': 'pwned'}
+      round-trip args={'constructor': 'pwned'}
+  ok: key='prototype' → entry['args']={'prototype': 'pwned'}
+      round-trip args={'prototype': 'pwned'}
+  ok: key='__class__' → entry['args']={'__class__': 'pwned'}
+      round-trip args={'__class__': 'pwned'}
+  ok: key='__dict__' → entry['args']={'__dict__': 'pwned'}
+      round-trip args={'__dict__': 'pwned'}
+
+--- 1c. 100k+ char strings ---
+  ok: 200kB string recorded in 0.0ms; len(entry['context'])=200000
+  export() size for 200kB payload: 600433 bytes; json.loads OK? yes
+
+--- 1d. deeply nested JSON args ---
+  depth=50: ok in 0.2ms; export size=6493 bytes
+  depth=200: ok in 2.9ms; export size=84643 bytes
+  depth=500: ok in 18.7ms; export size=510943 bytes
+  depth=1000: raised RecursionError: maximum recursion depth exceeded while calling a Python object
+
+--- 1e. non-string tool names ---
+  ok: tool=None → entry['tool']=None
+  ok: tool=42 → entry['tool']=42
+  ok: tool=3.14 → entry['tool']=3.14
+  ok: tool=['list'] → entry['tool']=['list']
+  ok: tool={'k': 'v'} → entry['tool']={'k': 'v'}
+  ok: tool=<object object at 0xffffb460c530> → entry['tool']=<object object at 0xffffb460c530>
+
+--- 1f. args of mixed types ---
+  ok: args=None → entry['args']={} (type=dict)
+      export() OK
+  ok: args=42 → entry['args']=42 (type=int)
+      export() OK
+  ok: args=[1, 2, 3] → entry['args']=[1, 2, 3] (type=list)
+      export() OK
+  ok: args={'k': <WeirdObj>} → entry['args']={'k': <WeirdObj>} (type=dict)
+      export() FAILED: TypeError: Object of type WeirdObj is not JSON serializable
+  ok: args=<WeirdObj> → entry['args']=<WeirdObj> (type=WeirdObj)
+      export() FAILED: TypeError: Object of type WeirdObj is not JSON serializable
+  ok: args='string' → entry['args']='string' (type=str)
+      export() OK
+  ok: args=(1, 2, 3) → entry['args']=(1, 2, 3) (type=tuple)
+      export() OK
+
+--- 1g. 10000-key args dict ---
+  ok: record() in 0.0ms with 10000 keys
+  export() in 3.0ms; size=228225 bytes
+
+--- 1h. special floats ---
+  ok: args['score']=nan → entry['args']={'score': nan}
+      export+parse OK; round-trip args={'score': nan}
+  ok: args['score']=inf → entry['args']={'score': inf}
+      export+parse OK; round-trip args={'score': inf}
+  ok: args['score']=-inf → entry['args']={'score': -inf}
+      export+parse OK; round-trip args={'score': -inf}
+
+--- 1i. unicode edge cases ---
+  ok: lone surrogate \ud800: stored '\ud800'
+  ok: RTL override: stored '\u202eABC'
+  ok: ZWNJ: stored 'A\u200cB'
+  ok: BOM \ufeff: stored '\ufeffABC'
+  ok: zero-width space \u200b: stored 'A\u200bB'
+  ok: zwj \u200d: stored 'A\u200dB'
+  ok: combining char: stored 'Á'
+
+--- 1j. outcome as non-string ---
+  ok: outcome=None → entry['outcome']=None
+  ok: outcome=['a', 'b'] → entry['outcome']=['a', 'b']
+  ok: outcome={'k': 'v'} → entry['outcome']={'k': 'v'}
+  ok: outcome=42 → entry['outcome']=42
+  ok: outcome=3.14 → entry['outcome']=3.14
+  ok: outcome=True → entry['outcome']=True
+
+==============================================================================
+SECTION 2: causal chain integrity — query/why/tree
+==============================================================================
+
+--- 2a. deterministic 5-entry chain ---
+  [0] tool=search outcome=found
+  [1] tool=read outcome=ok
+  [2] tool=write outcome=ok
+  [3] tool=search outcome=found
+  [4] tool=done outcome=ok
+
+--- 2b. query() filter by tool ---
+  CausalChainRecorder has NO .query() method! (only .why() / .tree() / .attribute())
+  module why(outcome='ok') → 0 entries
+
+--- 2c. why() backward-link sanity ---
+  why(index=3) → 1 entries
+    [3] because='because: chain[1], chain[2] + decision[3] → found'
+
+--- 2d. tree() output ---
+  session=S2 decision tree:
+    [0] context: 'ctx0'
+    [1] ├─ reasoning: 'rsn1'
+    [1] │   └─ decision: read()
+    [1] │       └─ outcome: 'ok'
+    [2] ├─ reasoning: 'rsn2'
+    [2] │   └─ decision: write()
+    [2] │       └─ outcome: 'ok'
+    [3] ├─ reasoning: 'rsn3'
+    [3] │   └─ decision: search()
+    [3] │       └─ outcome: 'found'
+    [4] ├─ reasoning: 'rsn4'
+    [4] │   └─ decision: done()
+    [4] │       └─ outcome: 'ok'
+
+--- 2e. tree() with empty chain ---
+  empty tree() output:
+'session=f5afcf38 decision tree:'
+
+--- 2f. tree() with single entry (index 0) ---
+session=ea8c2cb8 decision tree:
+  [0] context: 'the-only-context'
+
+--- 2g. insertion order preservation ---
+  why() order: ['a', 'b', 'c', 'a', 'b']
+  attribute(tool='a') order: ['a', 'a']
+
+==============================================================================
+SECTION 3: attribute() correctness
+==============================================================================
+
+--- 3a. tool present ---
+  attribute(tool='search') → 2 entries (expect 2)
+    [0] tool=search because="context[0] 'ctx0' → found" confidence='low (no prior context)'
+    [2] tool=search because='because: chain[0], chain[1] + decision[2] → found' confidence='high (1-2 step causal chain)'
+
+--- 3b. tool absent ---
+  attribute(tool='nonexistent') → [] (expect [])
+
+--- 3c. attribute() with wrong session_id ---
+  attribute(tool='search', session_id='WRONG') → 2 entries (spec says should be empty/None)
+  ACTUAL behavior: session_id parameter is IGNORED, all matching-tool entries returned
+  >>> FINDING F-01 [High] S3: attribute() ignores session_id parameter — returns cross-session matches
+      | attribute(tool='search', session_id='WRONG') returned 2 entries (should be 0 or per-tool-per-session filter)
+
+--- 3d. attribute() chain-of-reasoning ---
+  result keys: ['agent_name', 'args', 'because', 'confidence', 'context', 'index', 'outcome', 'output', 'reasoning', 'session_id', 'timestamp', 'tool']
+
+==============================================================================
+SECTION 4: export() persistence round-trip
+==============================================================================
+
+--- 4a. empty chain ---
+  empty export: total_entries=0; chain=[]
+
+--- 4b. single entry ---
+  entries=1; chain[0]={'index': 0, 'session_id': 'ONE', 'agent_name': None, 'context': 'ctx', 'reasoning': 'rsn', 'tool': 'only', 'args': {}, 'outcome': 'ok', 'output': '', 'timestamp': '2026-08-11T05:37:20.735201+00:00'}
+
+--- 4c. 1000 entries ---
+  export size=280226 bytes; entries=1000
+
+--- 4d. non-ASCII strings ---
+  round-trip context='ctx 🎯 漢字'
+
+--- 4e. prototype-pollution keys in args ---
+  round-trip args={'__proto__': 'pwned', 'normal': 1}
+
+--- 4f. load and re-query (spec requirement) ---
+  reloaded: 2 entries; why(outcome='found') → 1 entries
+  original: why(outcome='found') → 1 entries
+
+==============================================================================
+SECTION 5: plugin script integrity
+==============================================================================
+
+--- 5a. executable ---
+  mode: 0o100711; executable bit set? True
+
+--- 5b. --version ---
+  exit=0; stdout='reasoning-chain plugin script v0.1.0'; stderr=''
+
+--- 5c. JSON payload stdin (round-trip) ---
+  exit=0; stdout='{"entry_index": 0, "session_id": "PLUGIN-TEST", "version": "0.1.0"}'; stderr=''
+
+--- 5d. bad JSON stdin ---
+  exit=2; stdout=''; stderr='reasoning-chain plugin: invalid JSON payload: Expecting value: line 1 column 1 (char 0)'
+
+--- 5e. pre-push gate script presence ---
+  exists? True; size=6583 bytes
+  has manifest-reference check? True
+
+==============================================================================
+SECTION 6: schema validation (plugin.json / hooks.json)
+==============================================================================
+
+--- 6a. plugins/reasoning-chain/plugin.json ---
+  parses OK; keys=['name', 'version', 'description', 'author', 'license', 'homepage', 'hooks', 'skills', 'rules', 'entry_points']
+
+--- 6a. plugins/reasoning-chain/hooks.json ---
+  parses OK; keys=['hooks']
+
+--- 6b. plugin.json → scripts[0] exists and is executable ---
+  declared: scripts/reasoning_chain.py; resolved: /root/projects/reasoning-chain/plugins/reasoning-chain/scripts/reasoning_chain.py; exists? True; executable? True
+
+--- 6c. hooks.json → hooks[0].script exists ---
+  declared: scripts/reasoning_chain.py; resolved: /root/projects/reasoning-chain/plugins/reasoning-chain/scripts/reasoning_chain.py; exists? True
+
+--- 6d. malformed JSON → json.load raises ---
+  json.load correctly raised: Expecting property name enclosed in double quotes: line 1 column 3 (char 2)
+
+==============================================================================
+SECTION 7: algorithmic complexity (10k entries)
+==============================================================================
+
+--- 7a. building 10000-entry chain ---
+  built in 11.4ms
+
+--- 7b. why() with outcome filter on 10k chain ---
+  why(outcome='found') in 3.7ms → 5000 entries (expect ~5000)
+
+--- 7c. tree() on 10k chain ---
+  tree() in 8.5ms; output size=1019410 bytes
+
+--- 7d. export() on 10k chain ---
+  export() in 34.7ms; size=2850728 bytes
+
+--- 7e. attribute() on 10k chain ---
+  attribute(tool='t5000') in 0.5ms → 1 entries
+
+==============================================================================
+SECTION 8: type-confusion across all 7 public methods
+==============================================================================
+
+--- 8a. session_id=None ---
+  CausalChainRecorder(session_id=None) → session_id='7e32c4f5' (8-char UUID expected)
+
+--- 8b. agent_name=None ---
+  CausalChainRecorder(agent_name=None) → agent_name=None (None expected)
+
+--- 8c. args=None ---
+  record(args=None) → entry['args']={} (empty dict expected)
+
+--- 8d. outcome=None ---
+  record(outcome=None) → entry['outcome']=None
+  why(outcome=None) → 1 entries
+
+--- 8e. why(index=None, outcome=None) ---
+  why(index=None, outcome=None) → 2 entries (expect 2)
+
+--- 8f. attribute(tool=non-string) ---
+  attribute(tool=None) → 0 entries
+  attribute(tool=42) → 0 entries
+  attribute(tool=['a']) → 0 entries
+  attribute(tool={'k': 'v'}) → 0 entries
+
+--- 8g. export(format='xml' / 'pickle' / etc) ---
+  export(format='xml') → dict keys=['session_id', 'agent_name', 'chain', 'metadata'] (non-JSON branch)
+  export(format='pickle') → dict keys=['session_id', 'agent_name', 'chain', 'metadata'] (non-JSON branch)
+  export(format='') → dict keys=['session_id', 'agent_name', 'chain', 'metadata'] (non-JSON branch)
+  export(format=None) → dict keys=['session_id', 'agent_name', 'chain', 'metadata'] (non-JSON branch)
+  export(format='JSON') → dict keys=['session_id', 'agent_name', 'chain', 'metadata'] (non-JSON branch)
+  export(format='yaml') → dict keys=['session_id', 'agent_name', 'chain', 'metadata'] (non-JSON branch)
+
+==============================================================================
+SECTION 9: concurrency — record() from multiple threads
+==============================================================================
+  10 threads × 200 = 2000 total records in 2.6ms
+  errors: 0; chain length: 2000; indices seen: 2000 (unique=2000)
+  indices sample: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]...[1990, 1991, 1992, 1993, 1994, 1995, 1996, 1997, 1998, 1999]
+  no concurrency bug detected (but timing-dependent)
+
+==============================================================================
+SECTION 10: path traversal + JSON injection
+==============================================================================
+
+--- 10a. export(format='../../etc/passwd') ---
+  export(format='../../etc/passwd') → dict keys=['session_id', 'agent_name', 'chain', 'metadata']
+  export(format='/etc/passwd') → dict keys=['session_id', 'agent_name', 'chain', 'metadata']
+  export(format='json/../../passwd') → dict keys=['session_id', 'agent_name', 'chain', 'metadata']
+  export(format='json\nfoo') → dict keys=['session_id', 'agent_name', 'chain', 'metadata']
+
+--- 10b. session_id with shell metacharacters ---
+  CausalChainRecorder(session_id='a;b') → session_id='a;b'
+  CausalChainRecorder(session_id='a&b') → session_id='a&b'
+  CausalChainRecorder(session_id='a|b') → session_id='a|b'
+  CausalChainRecorder(session_id='a`b`') → session_id='a`b`'
+  CausalChainRecorder(session_id='a$(b)') → session_id='a$(b)'
+  CausalChainRecorder(session_id='a\nb') → session_id='a\nb'
+  CausalChainRecorder(session_id='../../etc/passwd') → session_id='../../etc/passwd'
+
+--- 10c. path traversal via args values ---
+  entry args: {'path': '../../../../etc/passwd'}
+  round-trip args: {'path': '../../../../etc/passwd'}
+
+--- 10d. JSON control chars ---
+  json.loads OK; context='ctx\x00with\x00nuls'
+
+--- 10e. tree() during concurrent record() ---
+  finished; chain length=101
+
+==============================================================================
+FINDINGS SUMMARY
+==============================================================================
+Total findings: 1
+  Critical: 0
+  High: 1
+  Medium: 0
+  Low: 0
+  Info: 0
+
+  F-01 [High] S3: attribute() ignores session_id parameter — returns cross-session matches
+      | attribute(tool='search', session_id='WRONG') returned 2 entries (should be 0 or per-tool-per-session filter)
+
