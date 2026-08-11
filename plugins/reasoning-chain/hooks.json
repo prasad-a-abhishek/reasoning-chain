@@ -1,0 +1,10 @@
+{
+  "hooks": [
+    {
+      "name": "post-tool-call",
+      "description": "Automatically append a trace entry after every tool call",
+      "script": "scripts/reasoning_chain.py",
+      "trigger": "post-tool-call"
+    }
+  ]
+}

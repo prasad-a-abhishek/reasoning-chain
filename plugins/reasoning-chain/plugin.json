@@ -1,0 +1,14 @@
+{
+  "name": "reasoning-chain",
+  "version": "0.1.0",
+  "description": "Zero-dependency causal chain recorder for AI agent tool-call decisions. Enables post-hoc 'why did the agent do X?' queries.",
+  "author": "repo-factory",
+  "license": "MIT",
+  "homepage": "https://github.com/prasad-a-abhishek/reasoning-chain",
+  "hooks": ["hooks.json"],
+  "skills": ["skills/reasoning-chain"],
+  "rules": ["rules/causal-trace.md"],
+  "entry_points": {
+    "scripts": ["scripts/reasoning_chain.py"]
+  }
+}
