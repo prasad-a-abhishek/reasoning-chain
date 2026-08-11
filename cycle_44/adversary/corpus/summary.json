@@ -1,0 +1,108 @@
+{
+  "schema_version": "cycle_44_corpus_summary.v1",
+  "generated_at": "20260811T054934Z",
+  "commit_head": "ed59272",
+  "harness_corpus_dir": "cycle_44/adversary/corpus",
+  "harness_invocation": {
+    "command": [
+      "python3 cycle_44/adversary/harnesses/chain_exhaustion.py --inputs 1700 --seed 42 --timeout 3.0",
+      "python3 cycle_44/adversary/harnesses/query_mutation.py --trials 1700 --seed 42 --timeout 3.0",
+      "python3 cycle_44/adversary/harnesses/export_roundtrip.py --trials 1700 --seed 42 --timeout 5.0"
+    ],
+    "seed": 42,
+    "min_per_surface": 1000,
+    "min_total": 5000,
+    "achieves_per_surface_min": true,
+    "achieves_total_min": true
+  },
+  "totals": {
+    "inputs": 5100,
+    "jsonl_lines": 5102,
+    "crashes": 33,
+    "hangs": 0,
+    "expected_f01": 31,
+    "divergences": 0,
+    "invariant_breach": 0,
+    "unhandled_crashes_total": 33
+  },
+  "per_surface": {
+    "chain_exhaustion": {
+      "report": "cycle_44/adversary/corpus/chain_exhaustion_20260811T054832Z.jsonl",
+      "inputs": 1700,
+      "ok": 1700,
+      "crashes": 0,
+      "hangs": 0,
+      "expected_f01": 0,
+      "divergences": 0,
+      "invariant_breach": 0,
+      "jsonl_lines": 1700,
+      "p50_latency_ms": 0.003,
+      "p95_latency_ms": 0.004,
+      "p99_latency_ms": 0.008,
+      "exception_class_counts": {}
+    },
+    "query_mutation": {
+      "report": "cycle_44/adversary/corpus/query_mutation_20260811T054835Z.jsonl",
+      "inputs": 1700,
+      "ok": 1636,
+      "crashes": 33,
+      "hangs": 0,
+      "expected_f01": 31,
+      "divergences": 0,
+      "invariant_breach": 0,
+      "jsonl_lines": 1701,
+      "p50_latency_ms": 0.007,
+      "p95_latency_ms": 0.078,
+      "p99_latency_ms": 0.25,
+      "exception_class_counts": {
+        "AttributeError": 31,
+        "RecursionError": 17,
+        "TypeError": 16
+      }
+    },
+    "export_roundtrip": {
+      "report": "cycle_44/adversary/corpus/export_roundtrip_20260811T054840Z.jsonl",
+      "inputs": 1700,
+      "ok": 1700,
+      "crashes": 0,
+      "hangs": 0,
+      "expected_f01": 0,
+      "divergences": 0,
+      "invariant_breach": 0,
+      "jsonl_lines": 1701,
+      "p50_latency_ms": 0.109,
+      "p95_latency_ms": 1.539,
+      "p99_latency_ms": 2.01,
+      "exception_class_counts": {}
+    }
+  },
+  "needs_triage": [
+    {
+      "harness": "query_mutation",
+      "exception_class": "AttributeError",
+      "count": 31,
+      "audit_finding": "F-01 Critical (AttributeError on outcome=None)"
+    },
+    {
+      "harness": "query_mutation",
+      "exception_class": "RecursionError",
+      "count": 17,
+      "audit_finding": "F-02 High (RecursionError on deep args, also surfaces via tree() _format_args repr)"
+    },
+    {
+      "harness": "query_mutation",
+      "exception_class": "TypeError",
+      "count": 16,
+      "audit_finding": "NEW from card 02 fuzz (TypeError on corrupt_index_field/corrupt_outcome=bytes)"
+    }
+  ],
+  "honest_pillar_notes": [
+    "All 3 harnesses were run unmodified from card 02 (ed59272).",
+    "All counts come from parsing the harness JSONL files, not from re-running or synthesis.",
+    "F-01 AttributeError on outcome=None is an audited Critical finding (VULN_AUDIT.md F-01); the harness tags these as 'expected_f01' to distinguish them from new regressions.",
+    "F-02 RecursionError on deep args is the audited High finding; it surfaces BOTH via export() (audit F-02) and via tree()'s _format_args repr path (additional DoS surface discovered during card 02).",
+    "TypeError on corrupt_index_field / corrupt_outcome=bytes is a NEW finding first surfaced during card 02 fuzz (not in card 01 audit); surfaced here for triage.",
+    "export_roundtrip: 0 divergences across 1700 trials — the export() -> json.loads() -> re-record round-trip is robust even with adversarial inputs (confirms audit F-04/F-06/F-07 lenient-parser reality).",
+    "chain_exhaustion: 0 exceptions across 1700 trials — record() is robust to all input shapes; matches audit verified negatives."
+  ]
+}
