@@ -101,11 +101,11 @@ Existing solutions for auditing AI agent decisions fail for different reasons:
 - **Guard policies** — register `require-reasoning` policies per tool
 - **Zero dependencies** — Python standard library only
 - **Session isolation** — each session has an independent chain
-- **103-test coverage** — every spec invariant tested (run `pytest tests/ -q` to see all 103 tests pass)
+- **116-test coverage** — every spec invariant tested (run `pytest tests/ -q` to see all 116 tests pass)
 
 ## Testing
 
-103 tests pass in ~0.6s on Python 3.11. The suite covers the full public API
+116 tests pass in ~0.6s on Python 3.11. The suite covers the full public API
 (`CausalChainRecorder` + the module-level convenience functions), every CLI
 command (`init` / `record` / `why` / `export` / `tree` / `attribute` /
 `attach`), all 9 trace-format invariants from `rules/causal-trace.md`, and

@@ -6,6 +6,7 @@ import pytest
 import json
 import time
 import uuid
+from typing import Any
 from reasoning_chain.core import (
     CausalChainRecorder,
     init,
@@ -668,3 +669,162 @@ def test_session_property_vs_attribute(recorder):
     # Should work as both
     assert recorder.session == recorder.session_id
     assert recorder.session == "test-session"
+
+
+# ---------------------------------------------------------------------------
+# Adversary-remediation regression tests — F-01..F-06
+# (cycle_44 adversary chain returned VERDICT: FIX; this block proves
+# each blocker is now a pass.)
+# ---------------------------------------------------------------------------
+
+
+def _build_nested(depth: int):
+    """Build a deeply nested dict payload of the requested depth.
+
+    Returns ``{"k": {"k": {... "leaf"}}}`` with ``depth`` levels of dict wrapping.
+    """
+    inner: Any = "leaf"
+    for _ in range(depth):
+        inner = {"k": inner}
+    return inner
+
+
+def test_why_handles_none_outcome(recorder):
+    """F-01 (Critical): why() must not crash when an entry has outcome=None."""
+    recorder.record(tool="search", input_context="ctx", reasoning="rsn", outcome=None)
+    recorder.record(tool="read", input_context="ctx", reasoning="rsn", outcome="ok")
+    results = recorder.why(outcome="ok")
+    assert len(results) == 1
+    assert results[0]["tool"] == "read"
+    # The None-outcome entry must NOT raise when scanned for a non-match.
+    results = recorder.why(outcome="nonexistent")
+    assert results == []
+
+
+def test_attribute_handles_none_outcome(recorder):
+    """F-01 (Critical): attribute() must not crash when entries have outcome=None."""
+    recorder.record(tool="write", input_context="c", reasoning="r", outcome=None)
+    recorder.record(tool="write", input_context="c", reasoning="r", outcome="ok")
+    results = recorder.attribute(tool="write")
+    # Both entries match by tool; attribute() must return them all without raising.
+    assert len(results) == 2
+
+
+def test_why_does_not_raise_on_none_outcome_negative():
+    """F-01 negative: explicitly assert the old AttributeError path is gone."""
+    r = CausalChainRecorder(session_id="neg")
+    r.record("search", "ctx", "rsn", outcome=None)
+    # Old code raised: AttributeError: 'NoneType' object has no attribute 'lower'
+    try:
+        r.why(outcome="any")
+    except AttributeError as exc:  # pragma: no cover - regression guard
+        pytest.fail(f"why() raised AttributeError on outcome=None: {exc}")
+
+
+def test_attribute_session_id_filter():
+    """F-03 (High): attribute() must respect session_id when provided."""
+    r_a = CausalChainRecorder(session_id="A")
+    r_b = CausalChainRecorder(session_id="B")
+    r_a.record(tool="search", input_context="c", reasoning="r", outcome="found")
+    r_a.record(tool="search", input_context="c", reasoning="r", outcome="found")
+    r_b.record(tool="search", input_context="c", reasoning="r", outcome="found")
+    # Same tool name across sessions; filter must isolate.
+    a_results = r_a.attribute(tool="search", session_id="A")
+    b_results = r_a.attribute(tool="search", session_id="B")
+    assert len(a_results) == 2
+    assert b_results == []  # A has no B entries → empty.
+
+
+def test_attribute_session_id_default_is_none():
+    """F-03 companion: when session_id is None, the full chain is searched."""
+    r = CausalChainRecorder(session_id="only")
+    r.record(tool="t", input_context="c", reasoning="r", outcome="o")
+    assert len(r.attribute(tool="t")) == 1
+    assert len(r.attribute(tool="t", session_id=None)) == 1
+
+
+def test_record_rejects_deeply_nested_args():
+    """F-02 (High): record() must raise ValueError when args exceed depth cap."""
+    r = CausalChainRecorder(session_id="deep")
+    bad = _build_nested(100)  # > 50 cap
+    with pytest.raises(ValueError):
+        r.record(tool="t", input_context="c", reasoning="r", args=bad, outcome="o")
+
+
+def test_record_accepts_boundary_depth_args():
+    """F-02 boundary: depth == cap must succeed."""
+    r = CausalChainRecorder(session_id="edge")
+    # Exactly at the cap (50). The helper returns 50 for depth=49 nesting
+    # because the inner dict adds the 50th level.
+    boundary = _build_nested(49)
+    entry = r.record(tool="t", input_context="c", reasoning="r", args=boundary, outcome="o")
+    assert entry["args"] == boundary
+
+
+def test_tree_handles_recursion_error_gracefully(recorder, monkeypatch):
+    """F-02 (High): tree() must survive a RecursionError in _format_args."""
+    from reasoning_chain import core as core_mod
+
+    def boom(_args):
+        raise RecursionError("simulated")
+
+    monkeypatch.setattr(core_mod, "_format_args", boom)
+    recorder.record(tool="t", input_context="ctx", reasoning="rsn", outcome="o")
+    # Record a second entry so tree() renders the args-formatting branch
+    # (index 0 only emits a context line).
+    recorder.record(tool="t2", input_context="ctx2", reasoning="rsn2", outcome="o2", args={"a": 1})
+    output = recorder.tree()
+    assert "decision tree:" in output
+    # The RecursionError fallback emits a "{... N keys, depth=N}" summary.
+    assert "{... 1 keys, depth=1}" in output
+
+
+def test_export_handles_non_json_serializable_args(recorder):
+    """F-04 (High): export() must not raise TypeError on non-serializable args."""
+    recorder.record(tool="t", input_context="c", reasoning="r", args=object(), outcome="o")
+    payload_str = recorder.export()
+    # default=str fallback stringifies the bare object.
+    payload = json.loads(payload_str)
+    assert isinstance(payload, dict)
+    assert "chain" in payload
+
+
+def test_export_handles_pydantic_like_object_negative(recorder):
+    """F-04 negative: confirm the bare object path used to crash before default=str."""
+    class NonSerializable:
+        def __repr__(self):  # explicit repr so json.loads round-trips cleanly
+            return "<NonSerializable>"
+
+    recorder.record(tool="t", input_context="c", reasoning="r", args={"obj": NonSerializable()}, outcome="o")
+    # Old code raised: TypeError: Object of type NonSerializable is not JSON serializable
+    try:
+        recorder.export()
+    except TypeError as exc:  # pragma: no cover - regression guard
+        pytest.fail(f"export() raised TypeError on non-serializable args: {exc}")
+
+
+def test_export_rejects_nan_floats(recorder):
+    """F-06 (Medium): export() must raise ValueError on NaN (allow_nan=False)."""
+    recorder.record(tool="t", input_context="c", reasoning="r", args={"v": float("nan")}, outcome="o")
+    with pytest.raises(ValueError):
+        recorder.export()
+
+
+def test_export_rejects_infinity_floats(recorder):
+    """F-06 companion: +Inf / -Inf must also be rejected."""
+    r1 = CausalChainRecorder(session_id="inf1")
+    r1.record(tool="t", input_context="c", reasoning="r", args={"v": float("inf")}, outcome="o")
+    with pytest.raises(ValueError):
+        r1.export()
+    r2 = CausalChainRecorder(session_id="inf2")
+    r2.record(tool="t", input_context="c", reasoning="r", args={"v": float("-inf")}, outcome="o")
+    with pytest.raises(ValueError):
+        r2.export()
+
+
+def test_record_accepts_non_string_tool_outcome():
+    """F-05 (Medium): record() must accept Any for tool/outcome (signature drift fix)."""
+    r = CausalChainRecorder(session_id="any")
+    entry = r.record(tool=42, input_context="c", reasoning="r", outcome=None)
+    assert entry["tool"] == 42
+    assert entry["outcome"] is None

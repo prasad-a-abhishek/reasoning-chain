@@ -34,20 +34,34 @@ class CausalChainRecorder:
     # Core API
     # ------------------------------------------------------------------
 
+    # Maximum nesting depth accepted in `args`. Deeper payloads would crash
+    # json.dumps / f-string repr with RecursionError on export()/tree() and
+    # are rejected at the boundary so the surface is closed at the entry point.
+    _MAX_ARGS_DEPTH = 50
+
     def record(
         self,
-        tool: str,
+        tool: Any,
         input_context: str,
         reasoning: str,
         args: dict[str, Any] | None = None,
-        outcome: str = "",
+        outcome: Any = "",
         output: str = "",
     ) -> dict:
         """
         Record a tool-call decision into the causal chain.
 
+        `tool` and `outcome` accept any type for plugin convenience (signature
+        drift historically declared ``str`` but the runtime tolerated any type).
+        `args` is depth-capped at ``_MAX_ARGS_DEPTH``; deeper payloads raise
+        ``ValueError`` rather than crashing the consumer on export.
+
         Returns the created chain entry with its index.
         """
+        if args is not None and _args_depth(args) > self._MAX_ARGS_DEPTH:
+            raise ValueError(
+                f"args nesting depth exceeds maximum of {self._MAX_ARGS_DEPTH}"
+            )
         entry = {
             "index": self._index,
             "session_id": self.session,
@@ -78,7 +92,11 @@ class CausalChainRecorder:
         if index is not None:
             entries = [e for e in self._chain if e["index"] == index]
         elif outcome is not None:
-            entries = [e for e in self._chain if outcome.lower() in e["outcome"].lower()]
+            needle = outcome.lower()
+            entries = [
+                e for e in self._chain
+                if isinstance(e["outcome"], str) and needle in e["outcome"].lower()
+            ]
         else:
             entries = list(self._chain)
 
@@ -93,6 +111,10 @@ class CausalChainRecorder:
     def tree(self, session_id: str | None = None) -> str:
         """
         Render the causal chain as a compact decision tree (text).
+
+        Args values are formatted defensively: a deeply nested payload that
+        would have raised ``RecursionError`` under f-string ``!r`` is rendered
+        as a truncated summary rather than crashing the consumer.
         """
         lines = [f"session={session_id or self.session_id} decision tree:"]
         for e in self._chain:
@@ -101,7 +123,11 @@ class CausalChainRecorder:
                 lines.append(f"  [{idx}] context: {e['context']!r}")
             else:
                 lines.append(f"  [{idx}] ├─ reasoning: {e['reasoning']!r}")
-                lines.append(f"  [{idx}] │   └─ decision: {e['tool']}({_format_args(e['args'])})")
+                try:
+                    args_repr = _format_args(e["args"])
+                except RecursionError:
+                    args_repr = _args_truncated_summary(e["args"])
+                lines.append(f"  [{idx}] │   └─ decision: {e['tool']}({args_repr})")
                 lines.append(f"  [{idx}] │       └─ outcome: {e['outcome']!r}")
         return "\n".join(lines)
 
@@ -122,14 +148,26 @@ class CausalChainRecorder:
             },
         }
         if format == "json":
-            return json.dumps(payload, indent=2)
+            return json.dumps(
+                payload,
+                indent=2,
+                default=str,
+                allow_nan=False,
+            )
         return payload
 
     def attribute(self, tool: str, session_id: str | None = None) -> list[dict]:
         """
         Get causal attribution for a specific tool across the chain.
+
+        When ``session_id`` is provided, results are restricted to entries
+        belonging to that session. Without it, the full chain is searched.
         """
-        entries = [e for e in self._chain if e["tool"] == tool]
+        entries = [
+            e for e in self._chain
+            if e["tool"] == tool
+            and (session_id is None or e.get("session_id") == session_id)
+        ]
         result = []
         for e in entries:
             because = self._build_because_link(e)
@@ -288,6 +326,43 @@ def _format_args(args: dict[str, Any]) -> str:
     if not args:
         return ""
     return ", ".join(f"{k}={v!r}" for k, v in args.items())
+
+
+def _args_depth(value: Any, _current: int = 0) -> int:
+    """Return the maximum container nesting depth of ``value``.
+
+    A plain dict / list / tuple element counts as one level deeper. Scalars
+    (str, int, float, bool, None) return the current depth unchanged. Used
+    by ``CausalChainRecorder.record`` to enforce the depth cap before
+    downstream code paths hit ``RecursionError`` from recursive repr /
+    JSON serialization.
+    """
+    if isinstance(value, dict):
+        if not value:
+            return _current + 1
+        return max(_args_depth(v, _current + 1) for v in value.values())
+    if isinstance(value, (list, tuple, set, frozenset)):
+        if not value:
+            return _current + 1
+        return max(_args_depth(v, _current + 1) for v in value)
+    return _current
+
+
+def _args_truncated_summary(args: Any) -> str:
+    """Render an ``args`` value as a truncated summary, depth-aware.
+
+    Used as a fallback by ``tree()`` when ``_format_args`` would have raised
+    ``RecursionError``. Reports the top-level key count and the max nesting
+    depth so the tree line is still useful for debugging without blowing the
+    C-stack.
+    """
+    if isinstance(args, dict):
+        depth = _args_depth(args)
+        return f"{{... {len(args)} keys, depth={depth}}}"
+    if isinstance(args, (list, tuple)):
+        depth = _args_depth(args)
+        return f"[... {len(args)} items, depth={depth}]"
+    return f"<{type(args).__name__}>"
 
 
 # ---------------------------------------------------------------------------

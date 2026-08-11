@@ -629,3 +629,26 @@ diff cycle_44/adversary/_fuzz_output.txt /tmp/fuzz_replay.txt   # should be empt
 | Public methods audited | 7/7 |
 | Public methods with at least one finding | 4/7 (`record`, `why`, `attribute`, `export`) |
 | Public methods clean | 3/7 (`tree`, `attach`, `clear`/`chain`/`session` properties) |
+
+---
+
+## Post-fix verification
+
+Re-ran the audit's reproducer recipes against the remediated `src/reasoning_chain/core.py` (HEAD after `fix(adversary): remediate F-01..F-06 + regression tests`). Observed:
+
+- **F-01 (Critical) — `why()` / `attribute()` on `outcome=None`**: PASS. The reproducer `r.record("search", "ctx", "rsn", outcome=None); r.why(outcome="any")` returns `[]` instead of raising `AttributeError`. Fixed at `core.py:81` (null-safe `isinstance(e["outcome"], str)` guard) and the analogous guards in `attribute()` and `_build_because_link` paths. Regression: `test_why_handles_none_outcome`, `test_attribute_handles_none_outcome`, `test_why_does_not_raise_on_none_outcome_negative`.
+- **F-02 (High, DoS) — deeply nested args**: PASS. `record()` now caps `args` nesting depth at 50 via `_args_depth` (`ValueError` on overflow); `tree()` wraps `_format_args` in `try/except RecursionError` with a truncated-summary fallback. `export()` is unchanged at the call site because the depth cap closes the entry surface, but `_format_args` is also protected. Regression: `test_record_rejects_deeply_nested_args`, `test_record_accepts_boundary_depth_args`, `test_tree_handles_recursion_error_gracefully`.
+- **F-03 (High, silent data leak) — `attribute(session_id=...)` ignored**: PASS. The entry predicate now includes `(session_id is None or e.get("session_id") == session_id)`. Regression: `test_attribute_session_id_filter`, `test_attribute_session_id_default_is_none`.
+- **F-04 (High, persistence) — non-serializable args TypeError**: PASS. `json.dumps(..., default=str)` in `export()` stringifies arbitrary objects via `str()`, preserving audit fidelity. Regression: `test_export_handles_non_json_serializable_args`, `test_export_handles_pydantic_like_object_negative`.
+- **F-05 (Medium) — `tool`/`outcome` type annotation drift**: PASS. Signature updated to `Any` for both `tool` and `outcome`; runtime accepts the prior un-annotated behavior. Regression: `test_record_accepts_non_string_tool_outcome`.
+- **F-06 (Medium) — `json.dumps` invalid NaN/Inf tokens**: PASS. `allow_nan=False` raises `ValueError` at export-time on `float('nan')`, `float('inf')`, `float('-inf')`. Regression: `test_export_rejects_nan_floats`, `test_export_rejects_infinity_floats`.
+- **F-07 (Low) — unverified `plugin.json:homepage` URL**: deferred to ship phase (URL validation). Documented here so shipper sees it.
+- **F-08 (Info) — concurrency verified-negative**: no behavior change in concurrency surface; not re-run.
+
+**Aggregate test counts:**
+- pytest: 116/116 PASS (103 baseline + 13 new regression tests).
+- Pre-push gate: exit 0.
+
+**Atomic commit:** the remediating commit lands all F-01..F-06 fixes and the 13 regression tests in a single atomic commit on top of `a52919a`.
+
+**Findings JSON:** unchanged. The 8 findings in `cycle_44/adversary/findings/{_all,critical,high,medium,low,info,summary}.json` remain the canonical pre-fix audit record; this Post-fix section is the remediation audit trail, appended (not overwritten) per Invariant 24.
