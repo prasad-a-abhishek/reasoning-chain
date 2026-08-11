@@ -9,7 +9,15 @@
 #   5. The full pytest suite is green (103/103 passing)
 #   6. README test-count claim matches `pytest --collect-only -q`
 #   7. pyproject.toml dependencies are zero
-#   8. Secret scan is clean
+#   8. Every script path referenced by plugins/*/plugin.json (entry_points)
+#      and plugins/*/hooks.json (hooks[].script) exists on disk
+#   9. Secret scan is clean
+#
+# Note: the plugin-manifest reference check (8) runs BEFORE the working-tree
+# check (4) on purpose. That ordering ensures that if a referenced script
+# file is missing, the gate fails with a precise manifest-reference error
+# instead of the generic "untracked files" complaint. See cycle_44 fix
+# (t_e8cb2aeb) which added this check after QA finding F-1.
 #
 # Install: `ln -sf ../../scripts/pre-push-gate.sh .git/hooks/pre-push`
 
@@ -36,6 +44,73 @@ if [[ $fail -ne 0 ]]; then
     exit 1
 fi
 
+# ------------------------------------------------------------------
+# Check 8: plugin-manifest script references (runs BEFORE working-tree
+# check, see header comment).
+# ------------------------------------------------------------------
+echo "[gate] Checking plugin-manifest script references..."
+manifest_fail=0
+if [[ -d plugins ]]; then
+    while IFS= read -r -d '' plugin_json; do
+        plugin_dir=$(dirname "$plugin_json")
+        # entry_points.scripts array
+        while IFS= read -r -d '' script_path; do
+            resolved="$plugin_dir/$script_path"
+            if [[ ! -f "$resolved" ]]; then
+                echo "  X $plugin_json references missing file: $script_path"
+                echo "    (resolved: $resolved)"
+                manifest_fail=1
+            else
+                echo "  ok $plugin_json -> $script_path"
+            fi
+        done < <(python3 -c "
+import json, sys
+try:
+    d = json.load(open('$plugin_json'))
+except Exception:
+    sys.exit(0)
+for s in d.get('entry_points', {}).get('scripts', []) or []:
+    print(s)
+" 2>/dev/null | tr '\n' '\0')
+    done < <(find plugins -mindepth 2 -maxdepth 2 -type f -name plugin.json -print0 2>/dev/null)
+
+    # hooks.json: hooks[].script (single string)
+    while IFS= read -r -d '' hooks_json; do
+        plugin_dir=$(dirname "$hooks_json")
+        # Build list of script references
+        mapfile -t script_refs < <(python3 -c "
+import json
+try:
+    d = json.load(open('$hooks_json'))
+except Exception:
+    raise SystemExit(0)
+for h in d.get('hooks', []) or []:
+    s = h.get('script')
+    if s:
+        print(s)
+" 2>/dev/null)
+        for script_path in "${script_refs[@]}"; do
+            [[ -z "$script_path" ]] && continue
+            resolved="$plugin_dir/$script_path"
+            if [[ ! -f "$resolved" ]]; then
+                echo "  X $hooks_json references missing file: $script_path"
+                echo "    (resolved: $resolved)"
+                manifest_fail=1
+            else
+                echo "  ok $hooks_json -> $script_path"
+            fi
+        done
+    done < <(find plugins -mindepth 2 -maxdepth 2 -type f -name hooks.json -print0 2>/dev/null)
+fi
+if [[ $manifest_fail -ne 0 ]]; then
+    echo "[gate] FAIL — plugin manifest references missing script files. Refusing push."
+    exit 1
+fi
+echo "  ok all plugin-manifest script references resolve"
+
+# ------------------------------------------------------------------
+# Check 4: working tree clean (intentionally AFTER the manifest check).
+# ------------------------------------------------------------------
 echo "[gate] Checking working tree..."
 if ! git diff --quiet HEAD 2>/dev/null; then
     echo "  X working tree has uncommitted changes"
