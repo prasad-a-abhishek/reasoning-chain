@@ -34,7 +34,7 @@ suite run by `pytest tests/ -q`.
 | AC-2 | `hooks.json` declares a `post-tool-call` hook binding | (static file check — same gate) | `plugins/reasoning-chain/hooks.json:1-10` |
 | AC-3 | `SKILL.md` runbook with quick-start, API reference, trace invariants, non-goals | (file check; contains all four sections) | `plugins/reasoning-chain/skills/reasoning-chain/SKILL.md:37-176` |
 | AC-4 | `rules/causal-trace.md` defines canonical entry schema + invariants I1–I9 | (file check; contains all 9 invariants) | `plugins/reasoning-chain/rules/causal-trace.md:24-64` |
-| AC-5 | `scripts/reasoning_chain.py` exists as zero-dep core (mirrored by `src/reasoning_chain/core.py` for pip-install) | `tests/test_core.py::test_module_init`, `test_module_record` | `tests/test_core.py:209, 215` |
+| AC-5 | `scripts/reasoning_chain.py` exists as zero-dep core (mirrored by `src/reasoning_chain/core.py` for pip-install) | `tests/test_core.py::test_module_init`, `test_module_record`; **post-cycle_44 fix**: plugin script is a thin shim that imports from installed `reasoning_chain` package, sys-path manipulation to avoid self-shadow. Smoke: `python3 plugins/reasoning-chain/scripts/reasoning_chain.py --version` exits 0 with `reasoning-chain plugin script v0.1.0`; JSON-payload stdin test exits 0 with `{"entry_index": 0, "session_id": "...", "version": "0.1.0"}`. | `tests/test_core.py:209, 215`; `plugins/reasoning-chain/scripts/reasoning_chain.py:1-77`; gate `scripts/pre-push-gate.sh` check 8 (plugin-manifest script references) |
 | AC-6 | `init --session-id SESSION [--agent-name NAME]` initializes a recorder | `test_cli_init_basic`, `test_cli_init_with_agent_name`, `test_cli_init_missing_session_id`; lib: `test_init_with_session_id`, `test_init_without_session_id`, `test_init_agent_name_none` | `tests/test_cli.py:46,52,57`; `tests/test_core.py:42,48,53` |
 | AC-7 | `record --tool X --input-context ... --reasoning ... --args '{...}' --outcome ... --output ...` records a tool-call decision | `test_cli_record_basic`, `test_cli_record_with_args`, `test_cli_record_with_output`, `test_cli_record_invalid_json_args`; lib: `test_record_returns_entry`, `test_record_increments_index`, `test_record_appends_to_chain`, `test_record_empty_string_args`, `test_record_none_args`, `test_record_empty_context`, `test_record_empty_reasoning`, `test_record_empty_outcome`, `test_record_empty_output` | `tests/test_cli.py:67,84,98,112`; `tests/test_core.py:58,79,88,372,377,383,388,393,398,403` |
 | AC-8 | `why --session-id SESSION --outcome TEXT` queries by outcome substring; lib supports `why(index=N)` | `test_cli_why_basic`, `test_cli_why_no_match`; lib: `test_why_by_outcome`, `test_why_by_index`, `test_why_no_filter_returns_all`, `test_why_outcome_case_insensitive`, `test_why_outcome_substring_match`, `test_why_nonexistent_outcome`, `test_why_nonexistent_index` | `tests/test_cli.py:131,138`; `tests/test_core.py:96,105,113,120,126,403,409` |
@@ -55,7 +55,8 @@ suite run by `pytest tests/ -q`.
 - **Source LOC**: 457 (`core.py` 412 + `__init__.py` 37 + `__main__.py` 8)
 - **Test LOC**: 989 (`test_core.py` ~720 + `test_cli.py` ~262 + `conftest.py` 11)
 - **Plugin scaffolding files**: 5 (`plugin.json`, `hooks.json`, `SKILL.md`,
-  `rules/causal-trace.md`, scripts/ referenced by manifest)
+  `rules/causal-trace.md`, `scripts/reasoning_chain.py` — file exists,
+  executable, references resolve via pre-push gate check 8)
 
 ## Evidence Trail (Honest Pillar Quick-Check)
 
