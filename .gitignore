@@ -1,6 +1,8 @@
 # Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[cod]
+*.pyc
+*.pyo
 *$py.class
 
 # C extensions
@@ -87,6 +89,9 @@ dmypy.json
 # OS
 .DS_Store
 Thumbs.db
+
+# Node
+node_modules/
 
 # Benchmark artifacts
 benchmarks/.venv/
