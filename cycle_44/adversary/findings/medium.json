@@ -1,0 +1,16 @@
+[
+  {
+    "id": "F-05",
+    "severity": "medium",
+    "section": "\u00a71, \u00a78",
+    "summary": "`record()` accepts non-string `tool`/`outcome` \u2014 type annotation drift (signature says `str`, runtime allows any)",
+    "file": "src/reasoning_chain/core.py"
+  },
+  {
+    "id": "F-06",
+    "severity": "medium",
+    "section": "\u00a71, \u00a74",
+    "summary": "`json.dumps()` emits invalid JSON tokens (`NaN`, `Infinity`, `-Infinity`) \u2014 violates RFC 8259; strict consumers reject",
+    "file": "src/reasoning_chain/core.py"
+  }
+]

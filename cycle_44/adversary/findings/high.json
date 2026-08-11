@@ -1,0 +1,23 @@
+[
+  {
+    "id": "F-02",
+    "severity": "high",
+    "section": "\u00a71",
+    "summary": "`record()` accepts deeply nested args (depth ~1000+); `export()` then raises uncaught `RecursionError` \u2014 JSON serialization DoS surface",
+    "file": "src/reasoning_chain/core.py"
+  },
+  {
+    "id": "F-03",
+    "severity": "high",
+    "section": "\u00a71, \u00a73",
+    "summary": "`CausalChainRecorder.attribute()` accepts `session_id` parameter but ignores it \u2014 returns cross-session matches",
+    "file": "src/reasoning_chain/core.py"
+  },
+  {
+    "id": "F-04",
+    "severity": "high",
+    "section": "\u00a71, \u00a74",
+    "summary": "`export()` raises uncaught `TypeError` when `args` contains non-JSON-serializable objects (e.g. custom class instances)",
+    "file": "src/reasoning_chain/core.py"
+  }
+]

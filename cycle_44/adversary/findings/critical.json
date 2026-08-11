@@ -1,0 +1,9 @@
+[
+  {
+    "id": "F-01",
+    "severity": "critical",
+    "section": "\u00a71, \u00a78",
+    "summary": "`why(outcome=\"x\")` raises uncaught `AttributeError` if any entry has `outcome=None` \u2014 audit-trail query crashes on routine input",
+    "file": "src/reasoning_chain/core.py"
+  }
+]

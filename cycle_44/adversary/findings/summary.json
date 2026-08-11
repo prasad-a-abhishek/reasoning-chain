@@ -1,0 +1,21 @@
+{
+  "cycle_id": 44,
+  "chain_terminal_card": "t_43ceff28",
+  "adversary_chain_complete": true,
+  "findings_total": 8,
+  "critical": 1,
+  "high": 3,
+  "medium": 2,
+  "low": 1,
+  "info": 1,
+  "top_finding_id": "F-01",
+  "top_finding_severity": "critical",
+  "sources": [
+    "cycle_44/adversary/VULN_AUDIT.md",
+    "cycle_44/adversary/_fuzz_harness.py",
+    "cycle_44/adversary/_fuzz_output.txt",
+    "cycle_44/adversary/corpus/summary.json"
+  ],
+  "orchestrator_bridge_note": "L-prime-prime: 82 PVs + 11 unblocks + 2 frozen HOLDs (tick 141 + tick 142+) in 246-min window exceeded threshold. Findings JSONs derived deterministically from VULN_AUDIT.md summary table by orchestrator per cycle_41/42 L-prime-prime bridge protocol.",
+  "totals_str": "1C/3H/2M/1L/1I"
+}

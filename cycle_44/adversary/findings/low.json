@@ -1,0 +1,9 @@
+[
+  {
+    "id": "F-07",
+    "severity": "low",
+    "section": "\u00a76",
+    "summary": "`plugin.json` declares `homepage: https://github.com/prasad-a-abhishek/reasoning-chain` \u2014 unverified URL (repo not yet pushed in cycle_44)",
+    "file": "src/reasoning_chain/core.py"
+  }
+]

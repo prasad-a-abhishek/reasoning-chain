@@ -1,0 +1,9 @@
+[
+  {
+    "id": "F-08",
+    "severity": "info",
+    "section": "\u00a79",
+    "summary": "Concurrency is safe under CPython GIL (50 threads \u00d7 1000 records, 50k unique indices, 0 errors) \u2014 verified negative",
+    "file": "src/reasoning_chain/core.py"
+  }
+]
